@@ -77,6 +77,9 @@ const GAP = 3000;
 const teams = () => Object.entries((Q && Q.teams) || {}).filter(([, t]) => !t.kicked);
 const answersOf = i => (Q && Q.answers && Q.answers[qk(i)]) || {};
 const allAnswered = () => { const t = teams(), an = answersOf(Q.qi); return t.length > 0 && t.every(([id]) => an[id]); };
+const judged = () => qT(questions()[Q.qi]) !== "abcd"; // text a číslo vyhodnocuje pořadatel
+const judgeOf = i => (Q && Q.judge && Q.judge[qk(i)]) || {};
+const jPts = (q, a) => qT(q) === "num" && +a === q.num ? 2 : 1;
 const resultsOf = i => (Q && Q.results && Q.results[qk(i)]) || null;
 function totals() {
   const sc = {}, tm = {};
@@ -100,7 +103,7 @@ const inGap = () => !!(Q && Q.state === "question" && Q.qEnd && db.now() >= Q.qE
 const gapLeft = () => Math.max(1, Math.ceil((Q.qEnd + GAP - db.now()) / 1000));
 const lastInRound = () => { const r = rounds()[roundOf(Q.qi)]; return !r || Q.qi >= r.start + r.count - 1; };
 function tLbl() {
-  if (inGap()) return allAnswered() ? "✅ všichni odpověděli" : "⌛ čas vypršel";
+  if (inGap()) return judged() ? "⚖️ vyhodnocení" : allAnswered() ? "✅ všichni odpověděli" : "⌛ čas vypršel";
   if (!Q.qEnd) return "⏱ bez limitu";
   const s = timeLeft() ?? 0, m = Math.floor(s / 60), x = s % 60;
   return "⏱ " + (m ? m + ":" + String(x).padStart(2, "0") : x + " s");
@@ -150,7 +153,8 @@ async function advance() {
   if (!Q || Q.state !== "question" || advancing === Q.qi) return;
   const qi = Q.qi; advancing = qi;
   const q = questions()[qi], an = answersOf(qi), res = {};
-  teams().forEach(([id]) => { res[id] = ptsFor(q, an[id] ? an[id].a : null); });
+  const jd = judgeOf(qi);
+  teams().forEach(([id]) => { const a = an[id] ? an[id].a : null; res[id] = qT(q) === "abcd" ? ptsFor(q, a) : a != null && jd[id] ? jPts(q, a) : 0; });
   const upd = { ["results/" + qk(qi)]: res };
   if (lastInRound()) upd.state = "roundEnd"; else Object.assign(upd, { qi: qi + 1, ...qTimes() });
   try { await db.update("quizzes/" + L.code, upd); } catch { advancing = null; }
@@ -231,8 +235,8 @@ function hostCreateView() {
    <div class="qlist">${rs.map((r, ri) => `<div class="rhead">Okruh ${ri + 1}: ${esc(r.name)} <small>· ${r.count} ${r.count === 1 ? "otázka" : r.count < 5 ? "otázky" : "otázek"}</small></div>` + qs.slice(r.start, r.start + r.count).map((q, k) => `<div class="qli"><b>${k + 1}.</b><span>${esc(q.q)}<small>${esc(q.cat)}${q.img ? " · 🖼️" : ""}${q.audio ? " · 🎵" : ""} · ${TLBL[qT(q)]}${q.mine ? " · přidaná" : " · připravená"}</small></span>${q.mine ? `<button class="mini warn" data-delq="${q.ei}">Smazat</button>` : ""}</div>`).join("")).join("")}</div>
    <button class="btn sec" id="addQ" style="margin-top:10px">＋ Přidat otázku</button></div>
   <div><label>Čas na odpověď</label><select id="tsel">${TIMES.map(([v, l]) => `<option value="${v}" ${TIME === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-  <div class="card muted">Otázky v okruhu běží samy: 3 s po konci času (nebo hned, jakmile odpoví všechny týmy) naskočí další. Správné odpovědi se ukážou až na konci okruhu.</div>
-  <div class="card muted">Bodování: správně = 1 bod (číslo přesně 2 body, v toleranci 1 bod). Špatně = 0, nic se neodečítá. Při shodě bodů rozhoduje součet časů správných odpovědí.</div>
+  <div class="card muted">Otázky a/b/c/d běží samy: 3 s po konci času (nebo hned, jakmile odpoví všechny týmy) naskočí další. U vlastní odpovědi a čísla hra počká, až odpovědi vyhodnotíš. Správné odpovědi se ukážou až na konci okruhu.</div>
+  <div class="card muted">Bodování: správně = 1 bod. U vlastní odpovědi a čísla rozhoduješ po konci otázky ty (ANO / NE); u čísla dá ANO 1 bod a přesná trefa 2 body. Špatně = 0, nic se neodečítá. Při shodě bodů rozhoduje součet časů správných odpovědí.</div>
   </div><div class="foot"><button class="btn" id="create">Založit kvíz a ukázat QR 🎁</button></div>`;
 }
 
@@ -285,6 +289,7 @@ function introHtml(who) {
     ${who === "host" ? `<div class="muted" style="margin-top:10px">Otázky pak poběží samy. Správné odpovědi se ukážou na konci okruhu.</div>` : `<p class="muted" style="margin-top:10px">Čekáme, až pořadatel okruh spustí… 🔔</p>`}</div>`;
 }
 function gapHtml() {
+  if (judged()) return `<div class="card gap"><b style="font-size:20px">${allAnswered() ? "✅ Všichni odpověděli" : "⌛ Čas vypršel"}</b><div class="muted" style="margin:6px 0">⚖️ Pořadatel teď vyhodnocuje odpovědi…</div></div>`;
   return `<div class="card gap"><b style="font-size:20px">${allAnswered() ? "✅ Všichni odpověděli" : "⌛ Čas vypršel"}</b><div class="muted" style="margin:6px 0">${lastInRound() ? "Konec okruhu za" : "Další otázka za"}</div><div class="n">${gapLeft()}</div></div>`;
 }
 // souhrn okruhu: pro tým (id) nebo pro pořadatele (id = null)
@@ -303,9 +308,24 @@ function roundSummary(id) {
     if (qT(q) === "num") rows.sort((x, y) => (x.a == null) - (y.a == null) || Math.abs(x.a - q.num) - Math.abs(y.a - q.num));
     return `<div class="card rq"><div class="muted">Otázka ${k + 1}</div><div class="qq">${esc(q.q)}</div>
       <div class="kv"><span>Správně</span><b>${esc(okTxt(q))}${qT(q) === "num" ? ` (±${q.tol})` : ""}</b></div>
-      ${qT(q) === "text" ? '<div class="muted" style="font-size:12px">Ťuknutím na body můžeš odpověď uznat nebo neuznat.</div>' : ""}
-      <div class="list">${rows.map(x => `<div class="row"><span style="flex:1">${esc(x.name)}: <b>${esc(ansTxt(q, x.a))}</b></span>${qT(q) === "text" && x.a != null ? `<button class="mini ${x.p ? "okp" : ""}" data-tog="${i}:${x.tid}">${x.p ? "✓ 1 bod" : "✗ 0"}</button>` : `<span class="ptb pt${x.p}">${x.p} b.</span>`}</div>`).join("") || '<span class="muted">Žádné týmy.</span>'}</div></div>`;
+      ${qT(q) !== "abcd" ? '<div class="muted" style="font-size:12px">Ťuknutím můžeš svoje rozhodnutí ještě změnit.</div>' : ""}
+      <div class="list">${rows.map(x => `<div class="row"><span style="flex:1">${esc(x.name)}: <b>${esc(ansTxt(q, x.a))}</b></span>${qT(q) !== "abcd" && x.a != null ? `<button class="mini ${x.p ? "okp" : "nop"}" data-tog="${i}:${x.tid}">${x.p ? `✓ ANO · ${x.p} b.` : "✗ NE · 0 b."}</button>` : `<span class="ptb pt${x.p}">${x.p} b.</span>`}</div>`).join("") || '<span class="muted">Žádné týmy.</span>'}</div></div>`;
   }).join("");
+}
+
+// pořadatel po konci otevřené otázky rozhodne u každé odpovědi ANO / NE
+function judgeHtml() {
+  const q = questions()[Q.qi], an = answersOf(Q.qi), jd = judgeOf(Q.qi);
+  const rows = teams().map(([tid, t]) => ({ tid, name: t.name, a: an[tid] ? an[tid].a : null }));
+  if (qT(q) === "num") rows.sort((x, y) => (x.a == null) - (y.a == null) || Math.abs(x.a - q.num) - Math.abs(y.a - q.num));
+  const left = rows.filter(x => x.a != null && typeof jd[x.tid] !== "boolean").length;
+  return `<div class="body">
+    <div class="q">${esc(q.q)}</div>
+    <div class="card"><div class="kv"><span>Správná odpověď</span><b>${esc(okTxt(q))}${qT(q) === "num" ? ` (±${q.tol})` : ""}</b></div>
+    <div class="muted" style="font-size:13px">U každé odpovědi rozhodni, jestli platí.${qT(q) === "num" ? " Přesná trefa dostane za ANO 2 body, jinak 1 bod." : " ANO = 1 bod."}</div></div>
+    <div class="card"><div class="list">${rows.map(x => `<div class="row jrow"><span style="flex:1">${esc(x.name)}<br><b style="font-size:17px">${esc(ansTxt(q, x.a))}</b></span>${x.a == null ? `<span class="ptb">0 b.</span>`
+      : `<button class="yn yes ${jd[x.tid] === true ? "on" : ""}" data-jd="${x.tid}:1">✓ ANO</button><button class="yn no ${jd[x.tid] === false ? "on" : ""}" data-jd="${x.tid}:0">✗ NE</button>`}</div>`).join("") || '<span class="muted">Žádné týmy.</span>'}</div></div>
+    </div><div class="foot">${left ? `<div class="muted center">Zbývá rozhodnout: ${left}</div>` : ""}<button class="btn" id="judgeNext" ${left ? "disabled" : ""}>${lastInRound() ? "Ukončit okruh ▶" : "Další otázka ▶"}</button></div>`;
 }
 
 function hostView() {
@@ -323,15 +343,16 @@ function hostView() {
       <div class="foot"><button class="btn" id="startR">Spustit okruh ▶</button></div>`;
     case "question": {
       const an = answersOf(Q.qi), c = teams().filter(([id]) => an[id]).length, r = rs[roundOf(Q.qi)], k = Q.qi - r.start;
+      if (inGap() && judged()) return bar(`${esc(r.name)} · ${k + 1}/${r.count}`, tLbl()) + judgeHtml();
       if (inGap()) return bar(`${esc(r.name)} · ${k + 1}/${r.count}`, tLbl()) + `<div class="body" style="justify-content:center">${gapHtml()}<div class="card center"><div class="big">${c}/${n}</div><div class="muted">týmů odpovědělo</div></div></div>`;
       return bar(`${esc(r.name)} · ${k + 1}/${r.count}`, tLbl()) + `<div class="body">
       <span class="cat">${esc(q.cat)}</span><div class="q">${esc(q.q)}</div>${media(q, "host")}
       <div class="timer"><i style="width:${Q.time ? (timeLeft() / Q.time) * 100 : 100}%"></i></div>
       ${qT(q) === "abcd" ? `<div class="list">${q.a.map((a, i) => `<div class="row"><span class="tag ${LET[i]}">${SYMS[i]}</span>${aThumb(a)}</div>`).join("")}</div>`
         : qT(q) === "text" ? `<div class="card">✍️ <b>Týmy píšou vlastní odpověď.</b></div>`
-        : `<div class="card">🔢 <b>Týmy hádají číslo.</b><div class="muted">Přesně = 2 body, v toleranci ±${q.tol} = 1 bod.</div></div>`}
+        : `<div class="card">🔢 <b>Týmy hádají číslo.</b><div class="muted">Po konci času rozhodneš u každé odpovědi ANO / NE.</div></div>`}
       <div class="card center"><div class="big">${c}/${n}</div><div class="muted">týmů odpovědělo</div></div>
-      </div><div class="foot">${Q.qEnd ? `<div class="muted center">Další otázka naskočí sama 3 s po konci času, nebo hned, jak odpoví všechny týmy.</div>` : `<button class="btn sec" id="endQ">Ukončit otázku</button>`}</div>`;
+      </div><div class="foot">${Q.qEnd ? `<div class="muted center">${qT(q) === "abcd" ? "Další otázka naskočí sama 3 s po konci času, nebo hned, jak odpoví všechny týmy." : "Po konci času (nebo jakmile odpoví všechny týmy) uvidíš odpovědi a u každé dáš ANO / NE."}</div>` : `<button class="btn sec" id="endQ">Ukončit otázku</button>`}</div>`;
     }
     case "roundEnd": {
       const r = rs[Q.ri], last = Q.ri >= rs.length - 1;
@@ -437,7 +458,7 @@ setInterval(() => {
   if (L.isHost && L.view === "host" && Q) keepAwake(true); else if (wake) keepAwake(false);
   endIfAllAnswered();
   if (Q && Q.state === "question" && Q.qEnd) {
-    if (L.isHost && L.view === "host" && db.now() >= Q.qEnd + GAP) advance();
+    if (L.isHost && L.view === "host" && db.now() >= Q.qEnd + GAP && !judged()) advance();
     const a = document.activeElement;
     if (!(a && a.id === "ansIn") || inGap()) render(); else { const b = $(".bar small"); if (b) b.textContent = tLbl(); const t = $(".timer i"); if (t && Q.time) t.style.width = (timeLeft() / Q.time) * 100 + "%"; }
   }
@@ -539,7 +560,10 @@ document.addEventListener("click", async e => {
   if (id === "startR") { t.disabled = true; return startRound(); }
   if (id === "endQ") { t.disabled = true; return endQuestion(); }
   if (id === "fin") return db.update("quizzes/" + L.code, { state: "final" });
-  if (ds.tog) { const [qi, tid] = ds.tog.split(":"), cur = (resultsOf(+qi) || {})[tid] || 0; return db.set(`quizzes/${L.code}/results/${qk(+qi)}/${tid}`, cur ? 0 : 1); }
+  if (ds.tog) { const [qi, tid] = ds.tog.split(":"), cur = (resultsOf(+qi) || {})[tid] || 0, a = (answersOf(+qi)[tid] || {}).a;
+    return db.update(`quizzes/${L.code}`, { [`results/${qk(+qi)}/${tid}`]: cur ? 0 : jPts(questions()[+qi], a), [`judge/${qk(+qi)}/${tid}`]: !cur }); }
+  if (ds.jd) { const [tid, v] = ds.jd.split(":"); return db.set(`quizzes/${L.code}/judge/${qk(Q.qi)}/${tid}`, v === "1"); }
+  if (id === "judgeNext") { t.disabled = true; return advance(); }
   if (id === "statBack") { L.statP = null; L.sel = null; return render(); }
   if (ds.qn != null) { L.sel = L.sel === +ds.qn ? null : +ds.qn; return render(); }
   if (id === "endQuiz") { store.set("host", null); leaveQuiz(); return go("home"); }

@@ -76,6 +76,7 @@ const roundOf = i => rounds().findIndex(r => i >= r.start && i < r.start + r.cou
 const GAP = 3000;
 const teams = () => Object.entries((Q && Q.teams) || {}).filter(([, t]) => !t.kicked);
 const answersOf = i => (Q && Q.answers && Q.answers[qk(i)]) || {};
+const allAnswered = () => { const t = teams(), an = answersOf(Q.qi); return t.length > 0 && t.every(([id]) => an[id]); };
 const resultsOf = i => (Q && Q.results && Q.results[qk(i)]) || null;
 function totals() {
   const sc = {}, tm = {};
@@ -99,7 +100,7 @@ const inGap = () => !!(Q && Q.state === "question" && Q.qEnd && db.now() >= Q.qE
 const gapLeft = () => Math.max(1, Math.ceil((Q.qEnd + GAP - db.now()) / 1000));
 const lastInRound = () => { const r = rounds()[roundOf(Q.qi)]; return !r || Q.qi >= r.start + r.count - 1; };
 function tLbl() {
-  if (inGap()) return "⌛ čas vypršel";
+  if (inGap()) return allAnswered() ? "✅ všichni odpověděli" : "⌛ čas vypršel";
   if (!Q.qEnd) return "⏱ bez limitu";
   const s = timeLeft() ?? 0, m = Math.floor(s / 60), x = s % 60;
   return "⏱ " + (m ? m + ":" + String(x).padStart(2, "0") : x + " s");
@@ -139,7 +140,12 @@ const qTimes = () => { const n = db.now(); return { qStart: n, qEnd: Q.time ? n 
 const toIntro = ri => db.update("quizzes/" + L.code, { state: "intro", ri });
 const startRound = () => db.update("quizzes/" + L.code, { state: "question", qi: rounds()[Q.ri].start, ...qTimes() });
 const endQuestion = () => db.update("quizzes/" + L.code, { qEnd: db.now() });
-let advancing = null;
+let advancing = null, ending = null;
+// jakmile odpoví všechny týmy, otázka skončí hned (pak běží obvyklé 3 s a další otázka)
+function endIfAllAnswered() {
+  if (!L.isHost || L.view !== "host" || !Q || Q.state !== "question" || inGap() || ending === Q.qi || !allAnswered()) return;
+  ending = Q.qi; endQuestion().catch(() => { ending = null; });
+}
 async function advance() {
   if (!Q || Q.state !== "question" || advancing === Q.qi) return;
   const qi = Q.qi; advancing = qi;
@@ -225,7 +231,7 @@ function hostCreateView() {
    <div class="qlist">${rs.map((r, ri) => `<div class="rhead">Okruh ${ri + 1}: ${esc(r.name)} <small>· ${r.count} ${r.count === 1 ? "otázka" : r.count < 5 ? "otázky" : "otázek"}</small></div>` + qs.slice(r.start, r.start + r.count).map((q, k) => `<div class="qli"><b>${k + 1}.</b><span>${esc(q.q)}<small>${esc(q.cat)}${q.img ? " · 🖼️" : ""}${q.audio ? " · 🎵" : ""} · ${TLBL[qT(q)]}${q.mine ? " · přidaná" : " · připravená"}</small></span>${q.mine ? `<button class="mini warn" data-delq="${q.ei}">Smazat</button>` : ""}</div>`).join("")).join("")}</div>
    <button class="btn sec" id="addQ" style="margin-top:10px">＋ Přidat otázku</button></div>
   <div><label>Čas na odpověď</label><select id="tsel">${TIMES.map(([v, l]) => `<option value="${v}" ${TIME === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-  <div class="card muted">Otázky v okruhu běží samy: každá trvá celý čas a 3 s po jeho konci naskočí další. Správné odpovědi se ukážou až na konci okruhu.</div>
+  <div class="card muted">Otázky v okruhu běží samy: 3 s po konci času (nebo hned, jakmile odpoví všechny týmy) naskočí další. Správné odpovědi se ukážou až na konci okruhu.</div>
   <div class="card muted">Bodování: správně = 1 bod (číslo přesně 2 body, v toleranci 1 bod). Špatně = 0, nic se neodečítá. Při shodě bodů rozhoduje součet časů správných odpovědí.</div>
   </div><div class="foot"><button class="btn" id="create">Založit kvíz a ukázat QR 🎁</button></div>`;
 }
@@ -279,7 +285,7 @@ function introHtml(who) {
     ${who === "host" ? `<div class="muted" style="margin-top:10px">Otázky pak poběží samy. Správné odpovědi se ukážou na konci okruhu.</div>` : `<p class="muted" style="margin-top:10px">Čekáme, až pořadatel okruh spustí… 🔔</p>`}</div>`;
 }
 function gapHtml() {
-  return `<div class="card gap"><b style="font-size:20px">⌛ Čas vypršel</b><div class="muted" style="margin:6px 0">${lastInRound() ? "Konec okruhu za" : "Další otázka za"}</div><div class="n">${gapLeft()}</div></div>`;
+  return `<div class="card gap"><b style="font-size:20px">${allAnswered() ? "✅ Všichni odpověděli" : "⌛ Čas vypršel"}</b><div class="muted" style="margin:6px 0">${lastInRound() ? "Konec okruhu za" : "Další otázka za"}</div><div class="n">${gapLeft()}</div></div>`;
 }
 // souhrn okruhu: pro tým (id) nebo pro pořadatele (id = null)
 function roundSummary(id) {
@@ -325,7 +331,7 @@ function hostView() {
         : qT(q) === "text" ? `<div class="card">✍️ <b>Týmy píšou vlastní odpověď.</b></div>`
         : `<div class="card">🔢 <b>Týmy hádají číslo.</b><div class="muted">Přesně = 2 body, v toleranci ±${q.tol} = 1 bod.</div></div>`}
       <div class="card center"><div class="big">${c}/${n}</div><div class="muted">týmů odpovědělo</div></div>
-      </div><div class="foot">${Q.qEnd ? `<div class="muted center">Další otázka naskočí sama 3 s po konci času.</div>` : `<button class="btn sec" id="endQ">Ukončit otázku</button>`}</div>`;
+      </div><div class="foot">${Q.qEnd ? `<div class="muted center">Další otázka naskočí sama 3 s po konci času, nebo hned, jak odpoví všechny týmy.</div>` : `<button class="btn sec" id="endQ">Ukončit otázku</button>`}</div>`;
     }
     case "roundEnd": {
       const r = rs[Q.ri], last = Q.ri >= rs.length - 1;
@@ -429,6 +435,7 @@ function render() {
 }
 setInterval(() => {
   if (L.isHost && L.view === "host" && Q) keepAwake(true); else if (wake) keepAwake(false);
+  endIfAllAnswered();
   if (Q && Q.state === "question" && Q.qEnd) {
     if (L.isHost && L.view === "host" && db.now() >= Q.qEnd + GAP) advance();
     const a = document.activeElement;

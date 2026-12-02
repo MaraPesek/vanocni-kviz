@@ -137,6 +137,11 @@ async function createQuiz() {
   await db.set("quizzes/" + code, { name: quizName, pin, time: TIME, createdAt: db.now(), questions: qs.map(({ ei, ...q }) => q), rounds: rs, state: "lobby", qi: -1, ri: -1 });
   L.isHost = true; store.set("host", code); L.view = "host"; watch(code);
 }
+// kvíz, který ještě nezačal, dostane vždy aktuální otázky (např. po aktualizaci aplikace)
+async function refreshLobby(code) {
+  try { if ((await db.get(`quizzes/${code}/state`)) !== "lobby") return;
+    const { qs, rounds: rs } = buildQuiz(); await db.update("quizzes/" + code, { questions: qs.map(({ ei, ...q }) => q), rounds: rs }); } catch {}
+}
 const qTimes = () => { const n = db.now(); return { qStart: n, qEnd: Q.time ? n + Q.time * 1000 : null }; };
 const toIntro = ri => db.update("quizzes/" + L.code, { state: "intro", ri });
 const startRound = () => db.update("quizzes/" + L.code, { state: "question", qi: rounds()[Q.ri].start, ...qTimes() });
@@ -501,7 +506,7 @@ document.addEventListener("click", async e => {
   if (id === "mPlay") { L.codeDraft = ""; return go("player-join"); }
   if (id === "scan") return startScan();
   if (id === "upd") return doUpdate();
-  if (id === "resumeHost") { L.isHost = true; L.view = "host"; watch(store.get("host")); return render(); }
+  if (id === "resumeHost") { L.isHost = true; L.view = "host"; const c = store.get("host"); refreshLobby(c); watch(c); return render(); }
   if (id === "resumePlay") { const p = store.get("player"); L.isHost = false; L.tid = p.tid; L.view = "player"; watch(p.code); return render(); }
 
   // pořadatel: příprava

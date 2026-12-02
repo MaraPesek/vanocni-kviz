@@ -1,32 +1,60 @@
-// OTÁZKY KVÍZU – připravené předem (doplníme spolu v chatu).
-// Typy:
-//   A/B/C/D:  { cat, q, a:["…","…","…","…"], ok: index správné (0–3) }
-//             odpověď může být i fotka: { t:"popisek", img:"media/soubor.jpg" }
-//   text:     { type:"text", cat, q, acc:["uznávaná odpověď", "varianta"] }
-//   číslo:    { type:"num", cat, q, num: správné číslo, tol: tolerance ± }
-// K jakékoli otázce lze přidat img:"media/obrazek.jpg" nebo audio:"media/nahravka.mp3".
-// ZATÍM JSOU TU JEN UKÁZKOVÉ OTÁZKY.
-// Otázky přidané v aplikaci mají round: "název okruhu" a zařadí se na konec svého okruhu.
-
-function photo(e, c1, c2, t) {
-  return { t, img: "data:image/svg+xml," + encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 90'><defs><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='${c2}'/><stop offset='1' stop-color='${c1}'/></linearGradient></defs><rect width='120' height='90' fill='url(#g)'/><text x='60' y='58' font-size='40' text-anchor='middle'>${e}</text></svg>`) };
-}
-
-// OKRUHY: každý okruh má název a svoje otázky. Pořadí okruhů i otázek = pořadí v kvízu.
-export const ROUNDS = [
-  { name: "🧚 Vánoční pohádky", questions: [
-    { cat: "🦌 Pohádky", q: "Jak se jmenuje sob se svítícím červeným nosem?", a: ["Rudolf", "Kometa", "Blesk", "Tanečník"], ok: 0 },
-    { type: "text", cat: "✍️ Napiš odpověď", q: "Kdo nosí dárky dětem v Rusku?", acc: ["Děda Mráz", "Ded Moroz", "Dědeček Mráz"] },
-  ] },
-  { name: "🎄 Vánoční tradice", questions: [
-    { cat: "🕯️ Advent", q: "Kolik svíček je na adventním věnci?", a: ["2", "3", "4", "5"], ok: 2 },
-    { cat: "🎵 Poznej koledu", q: "Z jaké písničky je tahle melodie?", audio: "tune:jingle", a: ["Rolničky, rolničky", "Tichá noc", "Nesem vám noviny", "Purpura"], ok: 0 },
-    { cat: "📸 Foto otázka", q: "Na které fotce je perníková chaloupka?", a: [photo("🎄", "#2e7d32", "#a5d6a7", "Stromek"), photo("🏠", "#a0582a", "#ffe0b2", "Chaloupka"), photo("☃️", "#1e88e5", "#e3f2fd", "Sněhulák"), photo("🎁", "#c62828", "#ffcdd2", "Dárek")], ok: 1 },
-  ] },
-  { name: "🏛️ Znáš stavební úřad?", questions: [
-    { type: "num", cat: "🎂 Hádej rok", q: "Ve kterém roce se narodila Monika? (ukázka, rok je vymyšlený)", num: 1990, tol: 2 },
-  ] },
-  { name: "🌍 Všeobecný přehled", questions: [
-    { cat: "🖼️ Obrázková otázka", q: "Co je na obrázku (zvětšený detail)?", img: photo("🌟", "#f9a825", "#fff8e1", "").img, a: ["Hvězda na špičce stromku", "Prskavka", "Sluníčko", "Sněhová vločka"], ok: 0 },
-  ] },
-];
+// OTÁZKY KVÍZU – zakódované, aby si je hráči nemohli předem přečíst (ani správné odpovědi).
+// Čitelnou verzi má pořadatel zvlášť. Typy: a/b/c/d (ok = index správné, null = vyhodnotí pořadatel),
+// text (acc), číslo (num, tol). Další otázky lze přidat přímo v aplikaci.
+const D = [
+  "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"
+].join("");
+const s = atob(D.split("").reverse().join(""));
+export const ROUNDS = JSON.parse(new TextDecoder().decode(Uint8Array.from(s, c => c.charCodeAt(0))));

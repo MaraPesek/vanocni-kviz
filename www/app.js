@@ -26,7 +26,8 @@ function ptsFor(q, a) {
   if (t === "text") return q.acc.some(x => norm(x) === norm(a)) ? 1 : 0;
   const n = +a; return n === q.num ? 2 : Math.abs(n - q.num) <= (q.tol || 0) ? 1 : 0;
 }
-const okTxt = q => qT(q) === "abcd" ? aTxt(q.a[q.ok]) : qT(q) === "text" ? q.acc[0] : String(q.num);
+const manual = q => qT(q) === "text" || (qT(q) === "abcd" && q.ok == null);   // body přiděluje pořadatel ručně
+const okTxt = q => qT(q) === "abcd" ? (q.ok == null ? "vyhodnotí pořadatel" : aTxt(q.a[q.ok])) : qT(q) === "text" ? q.acc[0] : String(q.num);
 const ansTxt = (q, a) => a == null ? "– bez odpovědi –" : qT(q) === "abcd" ? aTxt(q.a[a]) : String(a);
 const fT = x => { x = Math.round((x || 0) * 10) / 10; const m = Math.floor(x / 60), c = v => String(v).replace(".", ","); return m ? m + " min " + c(Math.round((x - m * 60) * 10) / 10) + " s" : c(x) + " s"; };
 
@@ -303,8 +304,8 @@ function roundSummary(id) {
     if (qT(q) === "num") rows.sort((x, y) => (x.a == null) - (y.a == null) || Math.abs(x.a - q.num) - Math.abs(y.a - q.num));
     return `<div class="card rq"><div class="muted">Otázka ${k + 1}</div><div class="qq">${esc(q.q)}</div>
       <div class="kv"><span>Správně</span><b>${esc(okTxt(q))}${qT(q) === "num" ? ` (±${q.tol})` : ""}</b></div>
-      ${qT(q) === "text" ? '<div class="muted" style="font-size:12px">Ťuknutím na body můžeš odpověď uznat nebo neuznat.</div>' : ""}
-      <div class="list">${rows.map(x => `<div class="row"><span style="flex:1">${esc(x.name)}: <b>${esc(ansTxt(q, x.a))}</b></span>${qT(q) === "text" && x.a != null ? `<button class="mini ${x.p ? "okp" : ""}" data-tog="${i}:${x.tid}">${x.p ? "✓ 1 bod" : "✗ 0"}</button>` : `<span class="ptb pt${x.p}">${x.p} b.</span>`}</div>`).join("") || '<span class="muted">Žádné týmy.</span>'}</div></div>`;
+      ${manual(q) ? '<div class="muted" style="font-size:12px">Ťuknutím na body můžeš odpověď uznat nebo neuznat.</div>' : ""}
+      <div class="list">${rows.map(x => `<div class="row"><span style="flex:1">${esc(x.name)}: <b>${esc(ansTxt(q, x.a))}</b></span>${manual(q) && x.a != null ? `<button class="mini ${x.p ? "okp" : ""}" data-tog="${i}:${x.tid}">${x.p ? "✓ 1 bod" : "✗ 0"}</button>` : `<span class="ptb pt${x.p}">${x.p} b.</span>`}</div>`).join("") || '<span class="muted">Žádné týmy.</span>'}</div></div>`;
   }).join("");
 }
 
